@@ -13,7 +13,6 @@ jobs:
       pull-requests: write
       statuses: write
       checks: write
-      pages: write
     
     steps:
       - uses: actions/checkout@v7
@@ -154,14 +153,12 @@ jobs:
             fi
             sleep 10
           done
+          # The merge starts the Pages build on its own; asking for one as well only ran a
+          # second build that GitHub cancelled.
           if [ -z "$merged" ]; then
             echo "::error::Could not merge pull request #$PR"
             exit 1
           fi
-
-          # A merge made with GITHUB_TOKEN is not guaranteed to start a Pages build, and
-          # merged data that is never deployed is the same stale site as before.
-          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
 
       # Last, so a term that could not be scraped still turns the run red - and the email
       # with it - without costing us the term that did scrape.
