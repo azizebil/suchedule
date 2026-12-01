@@ -13,6 +13,7 @@ jobs:
       pull-requests: write
       statuses: write
       checks: write
+      pages: write
     
     steps:
       - uses: actions/checkout@v7
@@ -117,6 +118,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Create Pull Request
+        id: cpr
         if: steps.check.outputs.changes == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
@@ -133,6 +135,33 @@ jobs:
           branch: auto-update-data
           base: master
           delete-branch: true
+
+      # The pull request is the record of what changed, not a gate: nobody merges it by
+      # hand. Left open it is easy to miss - the run stays green and the same PR is
+      # rewritten in place every day - and the site sat on September's data until December.
+      # 'none' still merges: that is a PR left open by an earlier run whose merge failed.
+      - name: Merge the data update
+        if: steps.cpr.outputs.pull-request-number != '' && steps.cpr.outputs.pull-request-operation != 'closed'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.cpr.outputs.pull-request-number }}
+        run: |
+          # GitHub works out mergeability after the push, and refuses a merge until it has.
+          for attempt in 1 2 3 4 5; do
+            if gh pr merge "$PR" --squash --repo "$GITHUB_REPOSITORY"; then
+              merged=1
+              break
+            fi
+            sleep 10
+          done
+          if [ -z "$merged" ]; then
+            echo "::error::Could not merge pull request #$PR"
+            exit 1
+          fi
+
+          # A merge made with GITHUB_TOKEN is not guaranteed to start a Pages build, and
+          # merged data that is never deployed is the same stale site as before.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
 
       # Last, so a term that could not be scraped still turns the run red - and the email
       # with it - without costing us the term that did scrape.
